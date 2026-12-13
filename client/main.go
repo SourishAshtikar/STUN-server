@@ -1,28 +1,33 @@
 package main
 
 import (
-	"encoding/binary"
 	"fmt"
 	"log"
 	"net"
-	"os"
-	"stun-server/internal"
 	"time"
+
+	"stun-server/pkg/config"
+	"stun-server/pkg/stun"
 )
 
 func main() {
 	// Load .env file
-	if err := internal.LoadEnv(".env"); err != nil {
+	if err := config.LoadEnv(".env"); err != nil {
 		log.Fatal("Error loading .env file:", err)
 	}
-	serverAddr := os.Getenv("SERVER_ADDRESS")
+	serverAddr := config.GetEnvRequired("SERVER_ADDRESS")
 
-	// Build a valid 20-byte STUN Binding Request
-	packet := make([]byte, 20)
-	binary.BigEndian.PutUint16(packet[0:2], 0x0001)     // Message Type: Binding Request
-	binary.BigEndian.PutUint16(packet[2:4], 0x0000)     // Message Length: 0
-	binary.BigEndian.PutUint32(packet[4:8], 0x2112A442) // Magic Cookie
-	copy(packet[8:20], []byte("test-tx-id12"))          // 12-byte Transaction ID
+	// Generate a transaction ID
+	transactionID, err := stun.GenerateTransactionID()
+	if err != nil {
+		log.Fatalf("Failed to generate transaction ID: %v", err)
+	}
+
+	// Build a valid 20-byte STUN Binding Request using the stun package
+	packet, err := stun.NewBindingRequest(transactionID)
+	if err != nil {
+		log.Fatalf("Failed to create STUN request: %v", err)
+	}
 
 	// 1. Test UDP
 	udpConn, err := net.DialTimeout("udp", serverAddr, 2*time.Second)
@@ -43,7 +48,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("UDP read error: %v", err)
 	}
-	fmt.Printf("UDP Response: %s", string(udpBuf[:n]))
+	fmt.Printf("UDP Response (%d bytes): %s\n", n, string(udpBuf[:n]))
 
 	// 2. Test TCP
 	tcpConn, err := net.DialTimeout("tcp", serverAddr, 2*time.Second)
@@ -64,5 +69,5 @@ func main() {
 	if err != nil {
 		log.Fatalf("TCP read error: %v", err)
 	}
-	fmt.Printf("TCP Response: %s", string(tcpBuf[:n]))
+	fmt.Printf("TCP Response (%d bytes): %s\n", n, string(tcpBuf[:n]))
 }
